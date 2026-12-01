@@ -1258,6 +1258,26 @@
       ],
       "type": "object"
     },
+    "PersonRequestAnswer": {
+      "properties": {
+        "answer": {
+          "description": "The chosen answer's id (answers[].sourceHandle).",
+          "type": "string"
+        },
+        "comment": {
+          "description": "A comment the starter sees with the answer.",
+          "type": "string"
+        },
+        "field_values": {
+          "description": "{field key: value} for the details the request asks for; blank = default.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "answer"
+      ],
+      "type": "object"
+    },
     "PresenceReport": {
       "properties": {
         "closing": {
@@ -2161,17 +2181,17 @@
   "paths": {
     "/api/activity/history": {
       "get": {
-        "description": "The caller's finished runs of every kind, newest first: scheduled, webhook and workflow runs, background jobs, and monitor wakes, with one status vocabulary.\nReturns:\n    A Flask response with ``runs`` and ``has_more``, or 400 for an\n    unknown ``kind`` or ``status``.",
+        "description": "The caller's finished runs of every kind, newest first: scheduled, webhook and workflow runs, background jobs, monitor wakes, and closed requests they were asked or started (status answered, expired or cancelled), with one status vocabulary.\nReturns:\n    A Flask response with ``runs`` and ``has_more``, or 400 for an\n    unknown ``kind`` or ``status``.",
         "operationId": "get_activity_history",
         "parameters": [
           {
-            "description": "One of schedule, webhook, workflow, job, monitor; all when left out.",
+            "description": "One of schedule, webhook, workflow, job, monitor, request; all when left out.",
             "in": "query",
             "name": "kind",
             "type": "string"
           },
           {
-            "description": "One of success, failed, timeout, skipped, cancelled (failed includes timed out); all when left out.",
+            "description": "One of success, failed, timeout, skipped, cancelled, answered, expired, denied (failed includes timed out); all when left out.",
             "in": "query",
             "name": "status",
             "type": "string"
@@ -2215,7 +2235,7 @@
     },
     "/api/activity/now": {
       "get": {
-        "description": "What runs for the caller now (chat answers, background jobs, scheduled, webhook and workflow runs, ingests), what waits for them (tool approvals, schedules paused after failures), what runs in the next 24 hours, and the 24-hour counts.\nReturns:\n    A Flask response with ``running``, ``needs_you``, ``up_next``,\n    ``approval_conversations``, ``failed_conversations`` and ``stats``.",
+        "description": "What runs for the caller now (chat answers, background jobs, scheduled, webhook and workflow runs, ingests; a run waiting for someone's answer says who), what waits for them (requests they may answer, tool approvals, questions, schedules paused after failures), what runs in the next 24 hours, and the 24-hour counts.\nReturns:\n    A Flask response with ``running``, ``needs_you``, ``up_next``,\n    ``approval_conversations``, ``failed_conversations`` and ``stats``.",
         "operationId": "get_activity_now",
         "responses": {
           "200": {
@@ -2261,6 +2281,22 @@
           }
         },
         "summary": "Return the caller's calendar window",
+        "tags": [
+          "activity"
+        ],
+        "x-pat-denied": true
+      }
+    },
+    "/api/activity/waiting_for_you": {
+      "get": {
+        "description": "What waits for the caller in every workspace they belong to, for the \"Waiting for you\" toast: open requests they may answer and their chat turns paused on a tool approval or on questions, each with its workspace, and how many wait in each workspace, for the workspace switcher (exact, where the rows stop at 50 open requests and 50 paused chats, the approval and question chats sharing those 50), with `more`, how many both leave out. Not per workspace: the workspace header is ignored.\nReturns:\n    A Flask response with ``items`` (``request``, ``approval`` and ``question`` rows), ``counts``\n    (``{workspaces: {\"personal\" | team id: {requests, turns, total}}, total}``) and ``more`` (how many\n    wait past the rows).",
+        "operationId": "get_activity_waiting_for_you",
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "Return what waits for the caller across workspaces",
         "tags": [
           "activity"
         ],
@@ -3936,6 +3972,42 @@
       "post": {
         "description": "Apply the connect wizard's choices: {create_tools, allow_writes?, tool_permissions?, sync?: {items, frequency, name?, config?, folder_id?}}. allow_writes points GitHub's tool at its write endpoint. config is the synced source's retrieval settings, validated like an upload's; folder_id files the new source in one of the owner's source folders (404 folder_not_found). Honours an Idempotency-Key header for the sync. On a team's connection: Admins; the sync only by the Admin who connected it (403 connection_picker_owner_only); 409 connection_paused while the account is paused. The source and tools are the team's.",
         "operationId": "post_connection_setup",
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "tags": [
+          "connections"
+        ],
+        "x-pat-denied": true
+      }
+    },
+    "/api/connections/{connection_id}/tell-admins": {
+      "get": {
+        "description": "When a member last told a broken team connection's Admins ({told_at, told_until}, null when they may be told; told_until is when they may be told again). Any member.",
+        "operationId": "get_connection_tell_admins",
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "tags": [
+          "connections"
+        ],
+        "x-pat-denied": true
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "connection_id",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "post": {
+        "description": "Tell a broken team connection's owner and Admins it needs reconnecting (the connection.reconnect_needed notice). At most once a day per connection: a later call answers {told: false, told_at} with the earlier time; told_until is when they may be told again. Any member; 400 not_a_team_connection, 409 connection_working.",
+        "operationId": "post_connection_tell_admins",
         "responses": {
           "200": {
             "description": "Success"
@@ -6018,6 +6090,85 @@
         "x-pat-scopes": [
           "tools:write"
         ]
+      }
+    },
+    "/api/person_requests/{request_id}": {
+      "get": {
+        "description": "One request as the caller sees it: the message, answers and fields, who was asked, the deadline, and once settled who answered, with what and their comment. `you` says whether the caller was asked, started it, and may answer or cancel it now. The run and chat ids are the starter's only. 404 for anyone neither asked nor its starter, or no longer in its workspace.",
+        "operationId": "get_person_request",
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "tags": [
+          "person_requests"
+        ],
+        "x-pat-denied": true
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "request_id",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    "/api/person_requests/{request_id}/answer": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "request_id",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "post": {
+        "description": "Answer a request. The first answer wins: a later one gets 409 `already_answered` with the request, which names who answered. 409 `expired` once the deadline has passed (even before the sweep ran), 409 `cancelled` after the starter cancelled. 403 `not_allowed` when the caller is not asked or no longer holds the role asked; 400 `bad_answer`, `bad_field_values` (with `errors`), `comment_too_long` or `bad_request` for what was sent.",
+        "operationId": "post_answer_person_request",
+        "parameters": [
+          {
+            "in": "body",
+            "name": "payload",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/PersonRequestAnswer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "tags": [
+          "person_requests"
+        ],
+        "x-pat-denied": true
+      }
+    },
+    "/api/person_requests/{request_id}/cancel": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "request_id",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "post": {
+        "description": "Cancel a request: its starter only (403 `not_starter` for others asked), only while it is open and before its deadline (409 `already_answered`, `expired` or `cancelled` otherwise). The run that waits on it ends as cancelled.",
+        "operationId": "post_cancel_person_request",
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "tags": [
+          "person_requests"
+        ],
+        "x-pat-denied": true
       }
     },
     "/api/pin_agent": {
@@ -8770,7 +8921,7 @@
             "type": "string"
           },
           {
-            "description": "Only runs in this status: pending, running, completed or failed",
+            "description": "Only runs in this status: pending, running, waiting (for a person's answer), completed or failed",
             "in": "query",
             "name": "status",
             "type": "string"
@@ -9139,6 +9290,10 @@
     {
       "description": "The caller's monitors (Settings > Monitors)",
       "name": "monitors"
+    },
+    {
+      "description": "Requests a run makes of a person (Ask a Person)",
+      "name": "person_requests"
     },
     {
       "description": "Prompt management operations",

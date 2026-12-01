@@ -2,7 +2,7 @@
 title: Settings Reference
 sidebarTitle: 📖 Settings Reference
 description: Every DocsGPT setting, grouped by domain, with its type, default and purpose.
-lastUpdated: 2026-11-27
+lastUpdated: 2026-12-01
 ---
 
 {/* GENERATED FILE. Do not edit by hand: run `python -m docsgpt.core.settings.reference --write`. */}
@@ -2066,7 +2066,7 @@ Longest wait before one retry of a workflow node. A Retry-After longer than this
 
 Type `int`, default `3600`.
 
-A run row is pre-created as running; a disconnect or crash can strand it there. The beat reaper fails runs still running past this. Generous so a long run is never cut off.
+A run row is pre-created as running; a disconnect or crash can strand it there. The beat reaper fails runs still running past this, or past the longest run time limit plus a margin when that is longer. Generous so a long run is never cut off.
 
 ### `ARTIFACT_MAX_BYTES`
 
@@ -2121,6 +2121,12 @@ Longest one draft turn may take across all its model calls (reading included) be
 Type `int`, default `1`, must be `>= 0`.
 
 Retries of one drafter model call that failed before it answered with an error another try may fix (a 5xx, 429, timeout or dropped connection). A retry waits what the provider's Retry-After asks, up to 10 seconds, and starts only with at least 30 seconds of the deadline left; otherwise the turn ends at once with an error the panel offers to try again. A call that failed partway is never retried, and the provider SDK makes no retries of its own.
+
+### `PERSON_REQUESTS_RETENTION_DAYS`
+
+Type `int`, default `90`, must be `> 0`.
+
+Days a request that was answered, expired or cancelled is kept, with its answer, comment, field values and a tool call's arguments; then the minute sweep deletes it and Activity's History no longer lists it. Open requests are never deleted.
 
 
 ## Guardrails
